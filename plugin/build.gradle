@@ -36,6 +36,7 @@ dependencies() {
 
   implementation(libs.minecraft.bstats.velocity)
 
+  compileOnly(libs.checkerframework.qual)
   compileOnly(libs.tool.spotbugs.annotations)
 }
 
