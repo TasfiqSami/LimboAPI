@@ -46,8 +46,6 @@ public class Settings extends YamlConfig {
   @Comment("Don't use \\n, use {NL} for new line, and {PRFX} for prefix.")
   public static class MAIN {
 
-    @Comment("Unused in this fork, the upstream update check was removed.")
-    public boolean CHECK_FOR_UPDATES = true;
 
     public int MAX_CHAT_MESSAGE_LENGTH = 256;
     public int MAX_BRAND_NAME_LENGTH = 64;
