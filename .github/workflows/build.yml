@@ -32,12 +32,12 @@ jobs:
           path: |
             plugin/build/minecraft/
             plugin/build/generated/minecraft/
-          key: minecraft-${{ runner.os }}-${{ hashFiles('gradle.properties') }}
+          key: minecraft-${{ runner.os }}-${{ hashFiles('gradle.properties', 'plugin/build.gradle', 'plugin/mapping/**') }}
           restore-keys: |
             minecraft-${{ runner.os }}-
 
       - name: Build and run checks
-        run: ./gradlew --no-daemon clean build
+        run: ./gradlew --no-daemon build
 
       - name: Locate distributable plugin JAR
         id: jar

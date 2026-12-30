@@ -199,6 +199,7 @@ public class LoginTasksQueue {
   // From Velocity.
   private void initialize(MinecraftConnection connection) throws Throwable {
     connection.setAssociation(this.player);
+    this.markLoginEventFiredCompat();
     if (connection.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_1_20_2) < 0
         || connection.getState() != StateRegistry.CONFIG) {
       this.plugin.setState(connection, StateRegistry.PLAY);
@@ -249,6 +250,21 @@ public class LoginTasksQueue {
       logger.error("Exception while completing login initialisation phase for {}", this.player, t);
       return null;
     });
+  }
+
+  /**
+   * ApiaryProxy tracks whether LoginEvent has fired so disconnect cleanup can pair it with
+   * DisconnectEvent. LimboAPI fires LoginEvent itself, so set the same internal marker here.
+   * Stock Velocity has no such marker.
+   */
+  private void markLoginEventFiredCompat() throws ReflectiveOperationException {
+    try {
+      java.lang.reflect.Method marker = ConnectedPlayer.class.getDeclaredMethod("markLoginEventFired");
+      marker.setAccessible(true);
+      marker.invoke(this.player);
+    } catch (NoSuchMethodException ignored) {
+      // Stock Velocity does not track this internal login-event state.
+    }
   }
 
   /**
