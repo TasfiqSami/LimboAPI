@@ -222,12 +222,18 @@ public class LoginTasksQueue {
         if (reason.isPresent()) {
           this.player.disconnect0(reason.get(), false);
         } else {
-          this.registerConnectionCompat().thenAcceptAsync(registered -> {
+          this.registerConnectionCompat().whenCompleteAsync((registered, registrationError) -> {
             if (connection.isClosed()) {
               return;
             }
 
-            if (registered) {
+            if (registrationError != null) {
+              logger.error("Exception while registering player {} with the proxy.", this.player, registrationError);
+              this.player.disconnect0(Component.translatable("velocity.error.already-connected-proxy"), false);
+              return;
+            }
+
+            if (Boolean.TRUE.equals(registered)) {
               if (connection.getActiveSessionHandler() instanceof LoginConfirmHandler confirm) {
                 confirm.waitForConfirmation(() -> this.connectToServer(logger, this.player, connection));
               } else {
@@ -236,13 +242,7 @@ public class LoginTasksQueue {
             } else {
               this.player.disconnect0(Component.translatable("velocity.error.already-connected-proxy"), false);
             }
-          }, connection.eventLoop()).exceptionally(registrationError -> {
-            logger.error("Exception while registering player {} with the proxy.", this.player, registrationError);
-            if (!connection.isClosed()) {
-              this.player.disconnect0(Component.translatable("velocity.error.already-connected-proxy"), false);
-            }
-            return null;
-          });
+          }, connection.eventLoop());
         }
       }
     }, connection.eventLoop()).exceptionally(t -> {
