@@ -1,6 +1,5 @@
 [versions]
 elytrium-commons = "1.2.3" # https://github.com/Elytrium/java-commons
-elytrium-fastprepare = "1.1.0" # https://github.com/Elytrium/FastPrepareAPI
 gradle-licenser = "1.2.0" # https://github.com/CadixDev/licenser
 gradle-shadow = "9.6.1" # https://github.com/GradleUp/shadow
 gradle-spotbugs = "6.4.8" # https://github.com/spotbugs/spotbugs-gradle-plugin
@@ -18,7 +17,6 @@ elytrium-commons-config = { module = "net.elytrium.commons:config", version.ref 
 elytrium-commons-kyori = { module = "net.elytrium.commons:kyori", version.ref = "elytrium-commons" }
 elytrium-commons-utils = { module = "net.elytrium.commons:utils", version.ref = "elytrium-commons" }
 elytrium-commons-velocity = { module = "net.elytrium.commons:velocity", version.ref = "elytrium-commons" }
-elytrium-fastprepare = { module = "net.elytrium:fastprepare", version.ref = "elytrium-fastprepare" }
 minecraft-adventure-nbt = { module = "net.kyori:adventure-nbt", version.ref = "minecraft-adventure" }
 minecraft-bstats-velocity = { module = "org.bstats:bstats-velocity", version.ref = "minecraft-bstats" }
 minecraft-velocity-api = { module = "com.velocitypowered:velocity-api", version.ref = "minecraft-velocity" }
