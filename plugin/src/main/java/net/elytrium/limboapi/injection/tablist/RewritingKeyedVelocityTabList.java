@@ -19,6 +19,7 @@ package net.elytrium.limboapi.injection.tablist;
 
 import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.player.TabListEntry;
+import com.velocitypowered.proxy.VelocityServer;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import com.velocitypowered.proxy.tablist.KeyedVelocityTabList;
@@ -35,7 +36,7 @@ public class RewritingKeyedVelocityTabList extends KeyedVelocityTabList implemen
   protected final ProxyServer proxyServer;
   protected final Map<UUID, KeyedVelocityTabListEntry> entries;
 
-  public RewritingKeyedVelocityTabList(ConnectedPlayer player, ProxyServer proxyServer) {
+  public RewritingKeyedVelocityTabList(ConnectedPlayer player, VelocityServer proxyServer) {
     super(player, proxyServer);
     this.player = super.player;
     this.connection = super.connection;

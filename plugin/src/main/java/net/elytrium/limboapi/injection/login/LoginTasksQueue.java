@@ -64,6 +64,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -235,11 +236,7 @@ public class LoginTasksQueue {
             }
 
             if (Boolean.TRUE.equals(registered)) {
-              if (connection.getActiveSessionHandler() instanceof LoginConfirmHandler confirm) {
-                confirm.waitForConfirmation(() -> this.connectToServer(logger, this.player, connection));
-              } else {
-                this.connectToServer(logger, this.player, connection);
-              }
+              this.continueLogin(logger, connection);
             } else {
               this.player.disconnect0(Component.translatable("velocity.error.already-connected-proxy"), false);
             }
@@ -253,13 +250,67 @@ public class LoginTasksQueue {
   }
 
   /**
+   * ApiaryProxy publishes the player to its cluster service (which matters for Redis clustering)
+   * after LoginEvent and only continues the login if that succeeds. Standard Velocity has no
+   * cluster service, so the login continues immediately there.
+   */
+  private void continueLogin(Logger logger, MinecraftConnection connection) {
+    Runnable proceed = () -> {
+      if (connection.getActiveSessionHandler() instanceof LoginConfirmHandler confirm) {
+        confirm.waitForConfirmation(() -> this.connectToServer(logger, this.player, connection));
+      } else {
+        this.connectToServer(logger, this.player, connection);
+      }
+    };
+
+    try {
+      Method serviceGetter;
+      try {
+        serviceGetter = this.server.getClass().getMethod("getClusterPlayerService");
+      } catch (NoSuchMethodException ignored) {
+        proceed.run();
+        return;
+      }
+
+      // Resolve through the public interface, the implementation classes may not be accessible.
+      Class<?> serviceType = serviceGetter.getReturnType();
+      Object service = serviceGetter.invoke(this.server);
+      Method abort = serviceType.getMethod("onPlayerLoginAborted", ConnectedPlayer.class);
+      CompletableFuture<?> published = (CompletableFuture<?>) serviceType
+          .getMethod("onPlayerConnectAsync", ConnectedPlayer.class)
+          .invoke(service, this.player);
+
+      published.thenAcceptAsync(accepted -> {
+        if (!Boolean.TRUE.equals(accepted)) {
+          return;
+        }
+
+        if (connection.isClosed()) {
+          try {
+            abort.invoke(service, this.player);
+          } catch (ReflectiveOperationException e) {
+            throw new ReflectionException(e);
+          }
+        } else {
+          proceed.run();
+        }
+      }, connection.eventLoop()).exceptionally(t -> {
+        logger.error("Exception while publishing player {} to the proxy cluster.", this.player, t);
+        return null;
+      });
+    } catch (ReflectiveOperationException e) {
+      throw new ReflectionException(e);
+    }
+  }
+
+  /**
    * ApiaryProxy tracks whether LoginEvent has fired so disconnect cleanup can pair it with
    * DisconnectEvent. LimboAPI fires LoginEvent itself, so set the same internal marker here.
    * Stock Velocity has no such marker.
    */
   private void markLoginEventFiredCompat() throws ReflectiveOperationException {
     try {
-      java.lang.reflect.Method marker = ConnectedPlayer.class.getDeclaredMethod("markLoginEventFired");
+      Method marker = ConnectedPlayer.class.getDeclaredMethod("markLoginEventFired");
       marker.setAccessible(true);
       marker.invoke(this.player);
     } catch (NoSuchMethodException ignored) {
