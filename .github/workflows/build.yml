@@ -45,9 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/dependencies
-          curl --fail --location --retry 3 --retry-all-errors \
-            https://github.com/ssquadteam/ApiaryProxy/releases/download/build-30/apiaryproxy-fatjar-4.4.2-SNAPSHOT-30.jar \
-            --output build/dependencies/apiaryproxy-fatjar.jar
+          curl --fail --location --retry 3 --retry-all-errors https://github.com/ssquadteam/ApiaryProxy/releases/download/build-30/apiaryproxy-fatjar-4.4.2-SNAPSHOT-30.jar --output build/dependencies/apiaryproxy-fatjar.jar
           echo "3c41340c9d2ab5e75338a80ae1d4a29549a58f837bed02f84656040ccc661294  build/dependencies/apiaryproxy-fatjar.jar" | sha256sum --check
 
       - name: Prepare pinned dependency builds
@@ -127,261 +125,10 @@ jobs:
           build_api="https://api.papermc.io/v2/projects/velocity/versions/3.2.0-SNAPSHOT/builds/294"
           curl --fail --location --retry 3 --retry-all-errors "$build_api" --output build/dependencies/velocity-3.2-build.json
           expected_sha="$(python3 -c 'import json; print(json.load(open("build/dependencies/velocity-3.2-build.json"))["downloads"]["server"]["sha256"])')"
-          curl --fail --location --retry 3 --retry-all-errors \
-            "https://api.papermc.io/v2/projects/velocity/versions/3.2.0-SNAPSHOT/builds/294/downloads/velocity-3.2.0-SNAPSHOT-294.jar" \
-            --output build/dependencies/velocity-3.2-snapshot.jar
+          curl --fail --location --retry 3 --retry-all-errors "https://api.papermc.io/v2/projects/velocity/versions/3.2.0-SNAPSHOT/builds/294/downloads/velocity-3.2.0-SNAPSHOT-294.jar" --output build/dependencies/velocity-3.2-snapshot.jar
           echo "$expected_sha  build/dependencies/velocity-3.2-snapshot.jar" | sha256sum --check
-          jar tf build/dependencies/velocity-3.2-snapshot.jar | grep -q '^com/velocitypowered/proxy/VelocityServer.class
-        working-directory: build/dependencies/fastprepare
-        shell: bash
-        run: ./gradlew --no-daemon -PelytriumCommonsVersion=1.2.3 publishToMavenLocal -x test
-
-      - name: Stage ApiaryProxy build-30 classes in Maven Local
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="4.4.2-SNAPSHOT"
-          updated="$(date -u +%Y%m%d%H%M%S)"
-          fatjar="$PWD/build/dependencies/apiaryproxy-fatjar.jar"
-          repository="$HOME/.m2/repository"
-
-          for artifact in velocity-api velocity-proxy velocity-native; do
-            directory="$repository/com/velocitypowered/$artifact/$version"
-            mkdir -p "$directory"
-            cp "$fatjar" "$directory/$artifact-$version.jar"
-
-            cat > "$directory/$artifact-$version.pom" <<POM
-          <?xml version="1.0" encoding="UTF-8"?>
-          <project xmlns="http://maven.apache.org/POM/4.0.0"
-                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-            <modelVersion>4.0.0</modelVersion>
-            <groupId>com.velocitypowered</groupId>
-            <artifactId>$artifact</artifactId>
-            <version>$version</version>
-            <packaging>jar</packaging>
-          </project>
-          POM
-
-            cat > "$directory/maven-metadata-local.xml" <<METADATA
-          <?xml version="1.0" encoding="UTF-8"?>
-          <metadata>
-            <groupId>com.velocitypowered</groupId>
-            <artifactId>$artifact</artifactId>
-            <version>$version</version>
-            <versioning>
-              <snapshot><localCopy>true</localCopy></snapshot>
-              <lastUpdated>$updated</lastUpdated>
-            </versioning>
-          </metadata>
-          METADATA
-          done
-
-      - name: Verify locally staged Maven dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          for artifact in config utils velocity kyori; do
-            test -s "$HOME/.m2/repository/net/elytrium/commons/$artifact/1.2.3/$artifact-1.2.3.jar"
-          done
-          test -s "$HOME/.m2/repository/net/elytrium/fastprepare/1.1.0/fastprepare-1.1.0.jar"
-          for artifact in velocity-api velocity-proxy velocity-native; do
-            test -s "$HOME/.m2/repository/com/velocitypowered/$artifact/3.2.0-SNAPSHOT/$artifact-3.2.0-SNAPSHOT.jar"
-            test -s "$HOME/.m2/repository/com/velocitypowered/$artifact/4.4.2-SNAPSHOT/$artifact-4.4.2-SNAPSHOT.jar"
-          done
-
-      - name: Set up Java 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 25
-          cache: gradle
-
-      - name: Cache generated Minecraft data
-        uses: actions/cache@v4
-        with:
-          path: |
-            plugin/build/minecraft/
-            plugin/build/generated/minecraft/
-          key: minecraft-${{ runner.os }}-${{ hashFiles('gradle.properties', 'plugin/build.gradle', 'plugin/mapping/**') }}
-          restore-keys: |
-            minecraft-${{ runner.os }}-
-
-      - name: Build and run checks
-        shell: bash
-        run: ./gradlew --no-daemon build --stacktrace
-
-      - name: Locate distributable plugin JAR
-        id: jar
-        shell: bash
-        run: |
-          mapfile -t jars < <(find plugin/build/libs -maxdepth 1 -type f \
-            -name 'limboapi-*.jar' \
-            ! -name '*-sources.jar' \
-            ! -name '*-javadoc.jar' | sort)
-
-          if [ "${#jars[@]}" -ne 1 ]; then
-            echo "Expected exactly one distributable LimboAPI JAR, found ${#jars[@]}."
-            printf '%s\n' "${jars[@]}"
-            exit 1
-          fi
-
-          echo "path=${jars[0]}" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "${jars[0]}")" >> "$GITHUB_OUTPUT"
-
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: LimboAPI-${{ github.sha }}
-          path: ${{ steps.jar.outputs.path }}
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Publish GitHub prerelease
-        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: apiaryproxy-${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          name: "ApiaryProxy compatibility build #${{ github.run_number }}"
-          body: |
-            Automated LimboAPI compatibility build for ApiaryProxy 4.4.2-SNAPSHOT.
-
-            Commit: ${{ github.sha }}
-            Java: 25
-
-            Install the attached `limboapi` JAR into the proxy's `plugins/` directory.
-            This is a prerelease build; test it on a staging proxy before production use.
-          prerelease: true
-          files: ${{ steps.jar.outputs.path }}
-          fail_on_unmatched_files: true
-          overwrite_files: true
-
-          jar tf build/dependencies/velocity-3.2-snapshot.jar | grep -q '^com/velocitypowered/natives/encryption/JavaVelocityCipher.class
-        working-directory: build/dependencies/fastprepare
-        shell: bash
-        run: ./gradlew --no-daemon -PelytriumCommonsVersion=1.2.3 publishToMavenLocal -x test
-
-      - name: Stage ApiaryProxy build-30 classes in Maven Local
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="4.4.2-SNAPSHOT"
-          updated="$(date -u +%Y%m%d%H%M%S)"
-          fatjar="$PWD/build/dependencies/apiaryproxy-fatjar.jar"
-          repository="$HOME/.m2/repository"
-
-          for artifact in velocity-api velocity-proxy velocity-native; do
-            directory="$repository/com/velocitypowered/$artifact/$version"
-            mkdir -p "$directory"
-            cp "$fatjar" "$directory/$artifact-$version.jar"
-
-            cat > "$directory/$artifact-$version.pom" <<POM
-          <?xml version="1.0" encoding="UTF-8"?>
-          <project xmlns="http://maven.apache.org/POM/4.0.0"
-                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-            <modelVersion>4.0.0</modelVersion>
-            <groupId>com.velocitypowered</groupId>
-            <artifactId>$artifact</artifactId>
-            <version>$version</version>
-            <packaging>jar</packaging>
-          </project>
-          POM
-
-            cat > "$directory/maven-metadata-local.xml" <<METADATA
-          <?xml version="1.0" encoding="UTF-8"?>
-          <metadata>
-            <groupId>com.velocitypowered</groupId>
-            <artifactId>$artifact</artifactId>
-            <version>$version</version>
-            <versioning>
-              <snapshot><localCopy>true</localCopy></snapshot>
-              <lastUpdated>$updated</lastUpdated>
-            </versioning>
-          </metadata>
-          METADATA
-          done
-
-      - name: Verify locally staged Maven dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          for artifact in config utils velocity kyori; do
-            test -s "$HOME/.m2/repository/net/elytrium/commons/$artifact/1.2.3/$artifact-1.2.3.jar"
-          done
-          test -s "$HOME/.m2/repository/net/elytrium/fastprepare/1.1.0/fastprepare-1.1.0.jar"
-          for artifact in velocity-api velocity-proxy velocity-native; do
-            test -s "$HOME/.m2/repository/com/velocitypowered/$artifact/4.4.2-SNAPSHOT/$artifact-4.4.2-SNAPSHOT.jar"
-          done
-
-      - name: Set up Java 25
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 25
-          cache: gradle
-
-      - name: Cache generated Minecraft data
-        uses: actions/cache@v4
-        with:
-          path: |
-            plugin/build/minecraft/
-            plugin/build/generated/minecraft/
-          key: minecraft-${{ runner.os }}-${{ hashFiles('gradle.properties', 'plugin/build.gradle', 'plugin/mapping/**') }}
-          restore-keys: |
-            minecraft-${{ runner.os }}-
-
-      - name: Build and run checks
-        shell: bash
-        run: ./gradlew --no-daemon build --stacktrace
-
-      - name: Locate distributable plugin JAR
-        id: jar
-        shell: bash
-        run: |
-          mapfile -t jars < <(find plugin/build/libs -maxdepth 1 -type f \
-            -name 'limboapi-*.jar' \
-            ! -name '*-sources.jar' \
-            ! -name '*-javadoc.jar' | sort)
-
-          if [ "${#jars[@]}" -ne 1 ]; then
-            echo "Expected exactly one distributable LimboAPI JAR, found ${#jars[@]}."
-            printf '%s\n' "${jars[@]}"
-            exit 1
-          fi
-
-          echo "path=${jars[0]}" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "${jars[0]}")" >> "$GITHUB_OUTPUT"
-
-      - name: Upload build artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: LimboAPI-${{ github.sha }}
-          path: ${{ steps.jar.outputs.path }}
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Publish GitHub prerelease
-        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') }}
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: apiaryproxy-${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          name: "ApiaryProxy compatibility build #${{ github.run_number }}"
-          body: |
-            Automated LimboAPI compatibility build for ApiaryProxy 4.4.2-SNAPSHOT.
-
-            Commit: ${{ github.sha }}
-            Java: 25
-
-            Install the attached `limboapi` JAR into the proxy's `plugins/` directory.
-            This is a prerelease build; test it on a staging proxy before production use.
-          prerelease: true
-          files: ${{ steps.jar.outputs.path }}
-          fail_on_unmatched_files: true
-          overwrite_files: true
-
+          jar tf build/dependencies/velocity-3.2-snapshot.jar | grep -Fq 'com/velocitypowered/proxy/VelocityServer.class'
+          jar tf build/dependencies/velocity-3.2-snapshot.jar | grep -Fq 'com/velocitypowered/natives/encryption/JavaVelocityCipher.class'
 
       - name: Stage upstream Velocity 3.2 classes for FastPrepare
         shell: bash
@@ -479,6 +226,7 @@ jobs:
           done
           test -s "$HOME/.m2/repository/net/elytrium/fastprepare/1.1.0/fastprepare-1.1.0.jar"
           for artifact in velocity-api velocity-proxy velocity-native; do
+            test -s "$HOME/.m2/repository/com/velocitypowered/$artifact/3.2.0-SNAPSHOT/$artifact-3.2.0-SNAPSHOT.jar"
             test -s "$HOME/.m2/repository/com/velocitypowered/$artifact/4.4.2-SNAPSHOT/$artifact-4.4.2-SNAPSHOT.jar"
           done
 
@@ -507,17 +255,12 @@ jobs:
         id: jar
         shell: bash
         run: |
-          mapfile -t jars < <(find plugin/build/libs -maxdepth 1 -type f \
-            -name 'limboapi-*.jar' \
-            ! -name '*-sources.jar' \
-            ! -name '*-javadoc.jar' | sort)
-
+          mapfile -t jars < <(find plugin/build/libs -maxdepth 1 -type f -name 'limboapi-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort)
           if [ "${#jars[@]}" -ne 1 ]; then
             echo "Expected exactly one distributable LimboAPI JAR, found ${#jars[@]}."
-            printf '%s\n' "${jars[@]}"
+            printf '%s\\n' "${jars[@]}"
             exit 1
           fi
-
           echo "path=${jars[0]}" >> "$GITHUB_OUTPUT"
           echo "name=$(basename "${jars[0]}")" >> "$GITHUB_OUTPUT"
 
