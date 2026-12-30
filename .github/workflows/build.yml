@@ -136,7 +136,6 @@ jobs:
             test -s "$HOME/.m2/repository/net/elytrium/commons/$artifact/1.2.3/$artifact-1.2.3.jar"
           done
           for artifact in velocity-api velocity-proxy velocity-native; do
-            test -s "$HOME/.m2/repository/com/velocitypowered/$artifact/3.2.0-SNAPSHOT/$artifact-3.2.0-SNAPSHOT.jar"
             test -s "$HOME/.m2/repository/com/velocitypowered/$artifact/4.4.2-SNAPSHOT/$artifact-4.4.2-SNAPSHOT.jar"
           done
 
