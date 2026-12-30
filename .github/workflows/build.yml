@@ -27,13 +27,6 @@ jobs:
           ref: 17972215b452e9af0cf118986e1a63c419f8a3cc
           path: build/dependencies/java-commons
 
-      - name: Checkout pinned FastPrepare sources
-        uses: actions/checkout@v4
-        with:
-          repository: Elytrium/FastPrepareAPI
-          ref: f99faac143fbe5b8a5a5d3e3a8a77f21641dbb11
-          path: build/dependencies/fastprepare
-
       - name: Set up Java 17 for dependency builds
         uses: actions/setup-java@v4
         with:
@@ -64,7 +57,6 @@ jobs:
               file.write_text(source.replace(old, new, 1))
 
           commons = "build/dependencies/java-commons"
-          fastprepare = "build/dependencies/fastprepare"
 
           replace_once(
               f"{commons}/build.gradle",
@@ -88,95 +80,12 @@ jobs:
               "https://repo.papermc.io/repository/maven-public/"
           )
 
-          replace_once(
-              f"{fastprepare}/build.gradle",
-              """repositories() {
-              mavenCentral()
-
-              maven() {
-                  setName("elytrium-repo")
-                  setUrl("https://maven.elytrium.net/repo/")
-              }
-              maven() {
-                  setName("papermc-repo")
-                  setUrl("https://repo.papermc.io/repository/maven-public/")
-              }
-          }""",
-              """repositories() {
-              mavenLocal()
-              mavenCentral()
-              maven() {
-                  setName("papermc-repo")
-                  setUrl("https://repo.papermc.io/repository/maven-public/")
-              }
-          }"""
-          )
           PY
 
       - name: Publish Elytrium Commons 1.2.3 to Maven Local
         working-directory: build/dependencies/java-commons
         shell: bash
         run: ./gradlew --no-daemon publishToMavenLocal -x test
-
-      - name: Download upstream Velocity 3.2 build for FastPrepare
-        shell: bash
-        run: |
-          set -euo pipefail
-          build_api="https://api.papermc.io/v2/projects/velocity/versions/3.2.0-SNAPSHOT/builds/294"
-          curl --fail --location --retry 3 --retry-all-errors "$build_api" --output build/dependencies/velocity-3.2-build.json
-          expected_sha="$(python3 -c 'import json; print(json.load(open("build/dependencies/velocity-3.2-build.json"))["downloads"]["server"]["sha256"])')"
-          download_url="https://fill-data.papermc.io/v1/objects/${expected_sha}/velocity-3.2.0-SNAPSHOT-294.jar"
-          echo "Downloading immutable PaperMC object: $download_url"
-          curl --fail --location --retry 3 --retry-all-errors "$download_url" --output build/dependencies/velocity-3.2-snapshot.jar
-          echo "$expected_sha  build/dependencies/velocity-3.2-snapshot.jar" | sha256sum --check
-          jar tf build/dependencies/velocity-3.2-snapshot.jar | grep -Fq 'com/velocitypowered/proxy/VelocityServer.class'
-          jar tf build/dependencies/velocity-3.2-snapshot.jar | grep -Fq 'com/velocitypowered/natives/encryption/JavaVelocityCipher.class'
-
-      - name: Stage upstream Velocity 3.2 classes for FastPrepare
-        shell: bash
-        run: |
-          set -euo pipefail
-          version="3.2.0-SNAPSHOT"
-          jarfile="$PWD/build/dependencies/velocity-3.2-snapshot.jar"
-          repository="$HOME/.m2/repository"
-          updated="$(date -u +%Y%m%d%H%M%S)"
-
-          for artifact in velocity-api velocity-proxy velocity-native; do
-            directory="$repository/com/velocitypowered/$artifact/$version"
-            mkdir -p "$directory"
-            cp "$jarfile" "$directory/$artifact-$version.jar"
-
-            cat > "$directory/$artifact-$version.pom" <<POM
-          <?xml version="1.0" encoding="UTF-8"?>
-          <project xmlns="http://maven.apache.org/POM/4.0.0"
-                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-            <modelVersion>4.0.0</modelVersion>
-            <groupId>com.velocitypowered</groupId>
-            <artifactId>$artifact</artifactId>
-            <version>$version</version>
-            <packaging>jar</packaging>
-          </project>
-          POM
-
-            cat > "$directory/maven-metadata-local.xml" <<METADATA
-          <?xml version="1.0" encoding="UTF-8"?>
-          <metadata>
-            <groupId>com.velocitypowered</groupId>
-            <artifactId>$artifact</artifactId>
-            <version>$version</version>
-            <versioning>
-              <snapshot><localCopy>true</localCopy></snapshot>
-              <lastUpdated>$updated</lastUpdated>
-            </versioning>
-          </metadata>
-          METADATA
-          done
-
-      - name: Publish FastPrepare 1.1.0 to Maven Local
-        working-directory: build/dependencies/fastprepare
-        shell: bash
-        run: ./gradlew --no-daemon -PelytriumCommonsVersion=1.2.3 publishToMavenLocal -x test
 
       - name: Stage ApiaryProxy build-30 classes in Maven Local
         shell: bash
@@ -226,7 +135,6 @@ jobs:
           for artifact in config utils velocity kyori; do
             test -s "$HOME/.m2/repository/net/elytrium/commons/$artifact/1.2.3/$artifact-1.2.3.jar"
           done
-          test -s "$HOME/.m2/repository/net/elytrium/fastprepare/1.1.0/fastprepare-1.1.0.jar"
           for artifact in velocity-api velocity-proxy velocity-native; do
             test -s "$HOME/.m2/repository/com/velocitypowered/$artifact/3.2.0-SNAPSHOT/$artifact-3.2.0-SNAPSHOT.jar"
             test -s "$HOME/.m2/repository/com/velocitypowered/$artifact/4.4.2-SNAPSHOT/$artifact-4.4.2-SNAPSHOT.jar"
