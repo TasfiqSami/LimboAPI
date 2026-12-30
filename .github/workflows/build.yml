@@ -1,4 +1,4 @@
-name: Java CI with Gradle
+name: Build and release LimboAPI
 
 on:
   push:
@@ -7,68 +7,80 @@ on:
   pull_request:
     branches:
       - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4.2.2
-      - name: Set up JDK
-        uses: actions/setup-java@v4.7.0
+        uses: actions/checkout@v4
+
+      - name: Set up Java 25
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 25
-      - name: Cache generated data
-        uses: actions/cache@v5.0.4
+          cache: gradle
+
+      - name: Cache generated Minecraft data
+        uses: actions/cache@v4
         with:
           path: |
             plugin/build/minecraft/
-            plugin/build/generated/minecraft/mapping/
-          key: minecraft-${{ hashFiles('gradle.properties') }}
-      - name: Build LimboAPI
-        run: ./gradlew build
-      - name: Upload LimboAPI
-        uses: actions/upload-artifact@v4.6.2
-        with:
-          name: LimboAPI
-          path: "*/build/libs/*.jar"
-      - uses: dev-drprasad/delete-tag-and-release@v0.2.1
-        if: ${{ github.event_name == 'push' }}
-        with:
-          delete_release: true
-          tag_name: dev-build
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Find git version
-        id: git-version
-        run: echo "id=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
-      - name: Find correct JAR
-        if: ${{ github.event_name == 'push' }}
-        id: find-jar
+            plugin/build/generated/minecraft/
+          key: minecraft-${{ runner.os }}-${{ hashFiles('gradle.properties') }}
+          restore-keys: |
+            minecraft-${{ runner.os }}-
+
+      - name: Build and run checks
+        run: ./gradlew --no-daemon clean build
+
+      - name: Locate distributable plugin JAR
+        id: jar
+        shell: bash
         run: |
-          output="$(find plugin/build/libs/ ! -name "*-javadoc.jar" ! -name "*-sources.jar" -type f -printf "%f\n")"
-          echo "::set-output name=jarname::$output"
-      - name: Release the build
-        if: ${{ github.event_name == 'push' }}
-        uses: ncipollo/release-action@v1
+          mapfile -t jars < <(find plugin/build/libs -maxdepth 1 -type f \
+            -name 'limboapi-*.jar' \
+            ! -name '*-sources.jar' \
+            ! -name '*-javadoc.jar' | sort)
+
+          if [ "${#jars[@]}" -ne 1 ]; then
+            echo "Expected exactly one distributable LimboAPI JAR, found ${#jars[@]}."
+            printf '%s\n' "${jars[@]}"
+            exit 1
+          fi
+
+          echo "path=${jars[0]}" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "${jars[0]}")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
         with:
-          artifacts: plugin/build/libs/${{ steps.find-jar.outputs.jarname }}
-          body: ${{ join(github.event.commits.*.message, '\n') }}
+          name: LimboAPI-${{ github.sha }}
+          path: ${{ steps.jar.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub prerelease
+        if: ${{ github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apiaryproxy-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: "ApiaryProxy compatibility build #${{ github.run_number }}"
+          body: |
+            Automated LimboAPI compatibility build for ApiaryProxy 4.4.2-SNAPSHOT.
+
+            Commit: ${{ github.sha }}
+            Java: 25
+
+            Install the attached `limboapi` JAR into the proxy's `plugins/` directory.
+            This is a prerelease build; test it on a staging proxy before production use.
           prerelease: true
-          name: Dev-build ${{ steps.git-version.outputs.id }}
-          tag: dev-build
-      - name: Upload to Modrinth
-        if: ${{ github.event_name == 'push' }}
-        uses: RubixDev/modrinth-upload@v1.0.0
-        with:
-          token: ${{ secrets.MODRINTH_TOKEN }}
-          file_path: plugin/build/libs/${{ steps.find-jar.outputs.jarname }}
-          name: Dev-build ${{ steps.git-version.outputs.id }}
-          version: ${{ steps.git-version.outputs.id }}
-          changelog: ${{ join(github.event.commits.*.message, '\n') }}
-          game_versions: 1.7.2
-          release_type: beta
-          loaders: velocity
-          featured: false
-          project_id: TZOteSf2
+          files: ${{ steps.jar.outputs.path }}
+          fail_on_unmatched_files: true
+          overwrite_files: true
