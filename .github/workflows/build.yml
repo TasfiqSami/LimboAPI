@@ -17,8 +17,154 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - name: Checkout
+      - name: Checkout LimboAPI
         uses: actions/checkout@v4
+
+      - name: Checkout pinned Elytrium Commons sources
+        uses: actions/checkout@v4
+        with:
+          repository: Elytrium/java-commons
+          ref: 17972215b452e9af0cf118986e1a63c419f8a3cc
+          path: build/dependencies/java-commons
+
+      - name: Checkout pinned FastPrepare sources
+        uses: actions/checkout@v4
+        with:
+          repository: Elytrium/FastPrepareAPI
+          ref: f99faac143fbe5b8a5a5d3e3a8a77f21641dbb11
+          path: build/dependencies/fastprepare
+
+      - name: Set up Java 17 for dependency builds
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Download ApiaryProxy build-30 fat JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/dependencies
+          curl --fail --location --retry 3 --retry-all-errors \
+            https://github.com/ssquadteam/ApiaryProxy/releases/download/build-30/apiaryproxy-fatjar-4.4.2-SNAPSHOT-30.jar \
+            --output build/dependencies/apiaryproxy-fatjar.jar
+          echo "3c41340c9d2ab5e75338a80ae1d4a29549a58f837bed02f84656040ccc661294  build/dependencies/apiaryproxy-fatjar.jar" | sha256sum --check
+
+      - name: Prepare pinned dependency builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def replace_once(path: str, old: str, new: str) -> None:
+              file = Path(path)
+              source = file.read_text()
+              count = source.count(old)
+              if count != 1:
+                  raise SystemExit(f"Expected one match in {path}, found {count}")
+              file.write_text(source.replace(old, new, 1))
+
+          commons = "build/dependencies/java-commons"
+          fastprepare = "build/dependencies/fastprepare"
+
+          replace_once(
+              f"{commons}/build.gradle",
+              """    repositories {
+                  mavenCentral()
+
+                  maven {
+                      setName("elytrium-repo")
+                      setUrl("https://maven.elytrium.net/repo/")
+                  }
+              }""",
+              """    repositories {
+                  mavenLocal()
+                  mavenCentral()
+              }"""
+          )
+
+          replace_once(
+              f"{commons}/velocity/build.gradle",
+              "https://papermc.io/repo/repository/maven-public/",
+              "https://repo.papermc.io/repository/maven-public/"
+          )
+
+          replace_once(
+              f"{fastprepare}/build.gradle",
+              """repositories() {
+              mavenCentral()
+
+              maven() {
+                  setName("elytrium-repo")
+                  setUrl("https://maven.elytrium.net/repo/")
+              }
+              maven() {
+                  setName("papermc-repo")
+                  setUrl("https://repo.papermc.io/repository/maven-public/")
+              }
+          }""",
+              """repositories() {
+              mavenLocal()
+              mavenCentral()
+              maven() {
+                  setName("papermc-repo")
+                  setUrl("https://repo.papermc.io/repository/maven-public/")
+              }
+          }"""
+          )
+          PY
+
+      - name: Publish Elytrium Commons 1.2.3 to Maven Local
+        working-directory: build/dependencies/java-commons
+        shell: bash
+        run: ./gradlew --no-daemon publishToMavenLocal -x test
+
+      - name: Publish FastPrepare 1.1.0 to Maven Local
+        working-directory: build/dependencies/fastprepare
+        shell: bash
+        run: ./gradlew --no-daemon -PelytriumCommonsVersion=1.2.3 publishToMavenLocal -x test
+
+      - name: Stage ApiaryProxy build-30 classes in Maven Local
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="4.4.2-SNAPSHOT"
+          updated="$(date -u +%Y%m%d%H%M%S)"
+          fatjar="$PWD/build/dependencies/apiaryproxy-fatjar.jar"
+          repository="$HOME/.m2/repository"
+
+          for artifact in velocity-api velocity-proxy velocity-native; do
+            directory="$repository/com/velocitypowered/$artifact/$version"
+            mkdir -p "$directory"
+            cp "$fatjar" "$directory/$artifact-$version.jar"
+
+            cat > "$directory/$artifact-$version.pom" <<POM
+          <?xml version="1.0" encoding="UTF-8"?>
+          <project xmlns="http://maven.apache.org/POM/4.0.0"
+                   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                   xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.velocitypowered</groupId>
+            <artifactId>$artifact</artifactId>
+            <version>$version</version>
+            <packaging>jar</packaging>
+          </project>
+          POM
+
+            cat > "$directory/maven-metadata-local.xml" <<METADATA
+          <?xml version="1.0" encoding="UTF-8"?>
+          <metadata>
+            <groupId>com.velocitypowered</groupId>
+            <artifactId>$artifact</artifactId>
+            <version>$version</version>
+            <versioning>
+              <snapshot><localCopy>true</localCopy></snapshot>
+              <lastUpdated>$updated</lastUpdated>
+            </versioning>
+          </metadata>
+          METADATA
+          done
 
       - name: Set up Java 25
         uses: actions/setup-java@v4
@@ -39,33 +185,7 @@ jobs:
 
       - name: Build and run checks
         shell: bash
-        run: |
-          set -o pipefail
-
-          for attempt in 1 2 3; do
-            echo "Gradle build attempt ${attempt}/3"
-            set +e
-            ./gradlew --no-daemon build --stacktrace 2>&1 | tee build.log
-            status=${PIPESTATUS[0]}
-            set -e
-
-            if [ "${status}" -eq 0 ]; then
-              exit 0
-            fi
-
-            if ! grep -Eqi "Read timed out|Connect timed out|Connection reset|Temporary failure in name resolution|UnknownHostException" build.log; then
-              echo "Build failed for a non-network reason; not retrying."
-              exit "${status}"
-            fi
-
-            if [ "${attempt}" -eq 3 ]; then
-              echo "Maven/network errors persisted after 3 attempts."
-              exit "${status}"
-            fi
-
-            echo "Transient Maven/network failure. Retrying with refreshed dependency metadata..."
-            sleep $((attempt * 20))
-          done
+        run: ./gradlew --no-daemon build --stacktrace
 
       - name: Locate distributable plugin JAR
         id: jar
@@ -78,7 +198,7 @@ jobs:
 
           if [ "${#jars[@]}" -ne 1 ]; then
             echo "Expected exactly one distributable LimboAPI JAR, found ${#jars[@]}."
-            printf '%s\n' "${jars[@]}"
+            printf '%s\\n' "${jars[@]}"
             exit 1
           fi
 
