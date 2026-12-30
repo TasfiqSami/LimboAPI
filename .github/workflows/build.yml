@@ -167,7 +167,7 @@ jobs:
           mapfile -t jars < <(find plugin/build/libs -maxdepth 1 -type f -name 'limboapi-*.jar' ! -name '*-sources.jar' ! -name '*-javadoc.jar' | sort)
           if [ "${#jars[@]}" -ne 1 ]; then
             echo "Expected exactly one distributable LimboAPI JAR, found ${#jars[@]}."
-            printf '%s\\n' "${jars[@]}"
+            printf '%s\n' "${jars[@]}"
             exit 1
           fi
           echo "path=${jars[0]}" >> "$GITHUB_OUTPUT"

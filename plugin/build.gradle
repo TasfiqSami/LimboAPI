@@ -55,6 +55,9 @@ shadowJar() {
 }
 
 license() {
+  // Vendored FastPrepare 1.1.0 sources keep their original upstream copyright notices.
+  exclude("**/net/elytrium/fastprepare/**")
+
   matching("**/mcprotocollib/**") {
     header = rootProject.file("HEADER_MCPROTOCOLLIB.txt")
   }

@@ -5,6 +5,8 @@
 > **ApiaryProxy compatibility fork**
 >
 > This fork adapts LimboAPI's login registration flow for ApiaryProxy's asynchronous player registry and completes its identity-lock lifecycle after `PostLoginEvent`. The build targets Java 25 and is intended for ApiaryProxy 4.4.2-SNAPSHOT. Download the compiled plugin JAR from this repository's [Releases](https://github.com/TasfiqSami/LimboAPI/releases).
+>
+> FastPrepare 1.1.0 is vendored unmodified from [Elytrium/FastPrepareAPI](https://github.com/Elytrium/FastPrepareAPI) (AGPL-3.0) in `plugin/src/main/java/net/elytrium/fastprepare`, with its original copyright notices. Builds expect Elytrium Commons and the ApiaryProxy classes in Maven Local; see `.github/workflows/build.yml`.
 
 
 [![Join our Discord](https://img.shields.io/discord/775778822334709780.svg?logo=discord&label=Discord)](https://ely.su/discord)

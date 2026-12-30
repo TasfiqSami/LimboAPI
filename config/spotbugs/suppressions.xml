@@ -19,4 +19,9 @@
     <Match>
         <Bug pattern="AT_STALE_THREAD_WRITE_OF_PRIMITIVE"/>
     </Match>
+    <!-- Vendored FastPrepare is kept identical to upstream, including a suppression that is no longer needed. -->
+    <Match>
+        <Class name="net.elytrium.fastprepare.PreparedPacketFactory"/>
+        <Bug pattern="US_USELESS_SUPPRESSION_ON_CLASS"/>
+    </Match>
 </FindBugsFilter>
