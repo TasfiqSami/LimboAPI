@@ -82,8 +82,6 @@ import net.elytrium.limboapi.injection.tablist.RewritingKeyedVelocityTabList;
 import net.elytrium.limboapi.injection.tablist.RewritingVelocityTabList;
 import net.elytrium.limboapi.injection.tablist.RewritingVelocityTabListLegacy;
 import net.elytrium.limboapi.utils.LambdaUtil;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 
 public class LoginListener {
 
@@ -188,84 +186,80 @@ public class LoginListener {
           } else {
             CONNECTED_PLAYER_SETTER.accept(handler, player);
           }
-          if (this.server.canRegisterConnection(player)) {
-            if (!connection.isClosed()) {
-              // Complete the Login process.
-              int threshold = this.server.getConfiguration().getCompressionThreshold();
-              ChannelPipeline pipeline = connection.getChannel().pipeline();
-              boolean compressionHandshake = connection.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_26_4) >= 0;
-              boolean compressionEnabled = threshold >= 0 && connection.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_1_8) >= 0
-                  && pipeline.context(Connections.FRAME_ENCODER) != null;
-              if (compressionEnabled) {
-                connection.write(new SetCompressionPacket(threshold));
-                if (compressionHandshake) {
-                  loginHandler.setPendingCompressionThreshold(threshold);
-                } else {
-                  this.plugin.applyCompression(pipeline, threshold);
-                }
-              }
-
-              if (!Settings.IMP.MAIN.COMPATIBILITY_MODE) {
-                pipeline.remove(Connections.FRAME_ENCODER);
-              }
-
-              this.plugin.inject3rdParty(connection, pipeline);
-              if (!compressionHandshake) {
-                this.plugin.notifyCompression(pipeline, compressionEnabled);
-              }
-
-              VelocityConfiguration configuration = this.server.getConfiguration();
-              UUID playerUniqueID = player.getUniqueId();
-              if (configuration.getPlayerInfoForwardingMode() == PlayerInfoForwarding.NONE) {
-                playerUniqueID = UuidUtils.generateOfflinePlayerUuid(player.getUsername());
-              }
-
-              ServerLoginSuccessPacket success = new ServerLoginSuccessPacket();
-              success.setUsername(player.getUsername());
-              success.setProperties(player.getGameProfileProperties());
-              success.setUuid(playerUniqueID);
-              success.setSessionId(this.server.getSessionId());
-              if (compressionEnabled) {
-                success.setOptions(ConnectionOptions.COMPRESSION);
-              }
-
-              if (Settings.IMP.MAIN.COMPATIBILITY_MODE) {
-                connection.write(success);
+          if (!connection.isClosed()) {
+            // Complete the Login process.
+            int threshold = this.server.getConfiguration().getCompressionThreshold();
+            ChannelPipeline pipeline = connection.getChannel().pipeline();
+            boolean compressionHandshake = connection.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_26_4) >= 0;
+            boolean compressionEnabled = threshold >= 0 && connection.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_1_8) >= 0
+                && pipeline.context(Connections.FRAME_ENCODER) != null;
+            if (compressionEnabled) {
+              connection.write(new SetCompressionPacket(threshold));
+              if (compressionHandshake) {
+                loginHandler.setPendingCompressionThreshold(threshold);
               } else {
-                ServerLoginSuccessHook successHook = new ServerLoginSuccessHook();
-                successHook.setUsername(player.getUsername());
-                successHook.setProperties(player.getGameProfileProperties());
-                successHook.setUuid(playerUniqueID);
-                successHook.setSessionId(this.server.getSessionId());
-                if (compressionEnabled) {
-                  successHook.setOptions(ConnectionOptions.COMPRESSION);
-                }
-                connection.write(successHook);
-
-                ChannelHandler compressionHandler = pipeline.get(Connections.COMPRESSION_ENCODER);
-                if (compressionHandler != null) {
-                  connection.write(this.plugin.encodeSingleLogin(success, connection.getProtocolVersion(), connection.getChannel().alloc()));
-                } else {
-                  ChannelHandler frameHandler = pipeline.get(Connections.FRAME_ENCODER);
-                  if (frameHandler != null) {
-                    pipeline.remove(frameHandler);
-                  }
-
-                  connection.write(this.plugin.encodeSingleLoginUncompressed(success, connection.getProtocolVersion(), connection.getChannel().alloc()));
-                }
-              }
-
-              this.plugin.setInitialID(player, playerUniqueID);
-
-              if (connection.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_1_20_2) >= 0) {
-                loginHandler.thenRun(() -> this.fireRegisterEvent(player, connection, inbound, handler));
-              } else {
-                connection.setState(StateRegistry.PLAY);
-                this.fireRegisterEvent(player, connection, inbound, handler);
+                this.plugin.applyCompression(pipeline, threshold);
               }
             }
-          } else {
-            player.disconnect0(Component.translatable("velocity.error.already-connected-proxy", NamedTextColor.RED), true);
+
+            if (!Settings.IMP.MAIN.COMPATIBILITY_MODE) {
+              pipeline.remove(Connections.FRAME_ENCODER);
+            }
+
+            this.plugin.inject3rdParty(connection, pipeline);
+            if (!compressionHandshake) {
+              this.plugin.notifyCompression(pipeline, compressionEnabled);
+            }
+
+            VelocityConfiguration configuration = this.server.getConfiguration();
+            UUID playerUniqueID = player.getUniqueId();
+            if (configuration.getPlayerInfoForwardingMode() == PlayerInfoForwarding.NONE) {
+              playerUniqueID = UuidUtils.generateOfflinePlayerUuid(player.getUsername());
+            }
+
+            ServerLoginSuccessPacket success = new ServerLoginSuccessPacket();
+            success.setUsername(player.getUsername());
+            success.setProperties(player.getGameProfileProperties());
+            success.setUuid(playerUniqueID);
+            success.setSessionId(this.server.getSessionId());
+            if (compressionEnabled) {
+              success.setOptions(ConnectionOptions.COMPRESSION);
+            }
+
+            if (Settings.IMP.MAIN.COMPATIBILITY_MODE) {
+              connection.write(success);
+            } else {
+              ServerLoginSuccessHook successHook = new ServerLoginSuccessHook();
+              successHook.setUsername(player.getUsername());
+              successHook.setProperties(player.getGameProfileProperties());
+              successHook.setUuid(playerUniqueID);
+              successHook.setSessionId(this.server.getSessionId());
+              if (compressionEnabled) {
+                successHook.setOptions(ConnectionOptions.COMPRESSION);
+              }
+              connection.write(successHook);
+
+              ChannelHandler compressionHandler = pipeline.get(Connections.COMPRESSION_ENCODER);
+              if (compressionHandler != null) {
+                connection.write(this.plugin.encodeSingleLogin(success, connection.getProtocolVersion(), connection.getChannel().alloc()));
+              } else {
+                ChannelHandler frameHandler = pipeline.get(Connections.FRAME_ENCODER);
+                if (frameHandler != null) {
+                  pipeline.remove(frameHandler);
+                }
+
+                connection.write(this.plugin.encodeSingleLoginUncompressed(success, connection.getProtocolVersion(), connection.getChannel().alloc()));
+              }
+            }
+
+            this.plugin.setInitialID(player, playerUniqueID);
+
+            if (connection.getProtocolVersion().compareTo(ProtocolVersion.MINECRAFT_1_20_2) >= 0) {
+              loginHandler.thenRun(() -> this.fireRegisterEvent(player, connection, inbound, handler));
+            } else {
+              connection.setState(StateRegistry.PLAY);
+              this.fireRegisterEvent(player, connection, inbound, handler);
+            }
           }
         } catch (Throwable e) {
           inbound.getConnection().close();
