@@ -22,6 +22,7 @@ dependencies {
     api(libs.elytrium.commons.kyori)
     api(libs.minecraft.adventure.nbt)
 
+    compileOnly(libs.checkerframework.qual)
     compileOnly(libs.tool.spotbugs.annotations)
 }
 
