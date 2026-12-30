@@ -1,5 +1,6 @@
 [versions]
 elytrium-commons = "1.2.3" # https://github.com/Elytrium/java-commons
+checkerframework-qual = "4.3.1" # Checker Framework annotations
 gradle-licenser = "1.2.0" # https://github.com/CadixDev/licenser
 gradle-shadow = "9.6.1" # https://github.com/GradleUp/shadow
 gradle-spotbugs = "6.4.8" # https://github.com/spotbugs/spotbugs-gradle-plugin
@@ -28,6 +29,7 @@ tool-google-guava = { module = "com.google.guava:guava", version.ref = "tool-goo
 tool-netty-codec = { module = "io.netty:netty-codec", version.ref = "tool-netty" }
 tool-netty-handler = { module = "io.netty:netty-handler", version.ref = "tool-netty" }
 tool-spotbugs-annotations = { module = "com.github.spotbugs:spotbugs-annotations", version.ref = "tool-spotbugs-annotations" }
+checkerframework-qual = { module = "org.checkerframework:checker-qual", version.ref = "checkerframework-qual" }
 
 [plugins]
 gradle-licenser = { id = "net.minecraftforge.licenser", version.ref = "gradle-licenser" }
