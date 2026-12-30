@@ -67,7 +67,6 @@ import net.elytrium.commons.config.YamlConfig;
 import net.elytrium.commons.kyori.serialization.Serializer;
 import net.elytrium.commons.kyori.serialization.Serializers;
 import net.elytrium.commons.utils.reflection.ReflectionException;
-import net.elytrium.commons.utils.updates.UpdatesChecker;
 import net.elytrium.fastprepare.PreparedPacketFactory;
 import net.elytrium.fastprepare.handler.PreparedPacketEncoder;
 import net.elytrium.limboapi.api.Limbo;
@@ -266,15 +265,6 @@ public class LimboAPI implements LimboFactory {
     this.reload();
 
     this.metricsFactory.make(this, 12530);
-
-    if (Settings.IMP.MAIN.CHECK_FOR_UPDATES) {
-      if (!UpdatesChecker.checkVersionByURL("https://raw.githubusercontent.com/Elytrium/LimboAPI/master/VERSION", Settings.IMP.VERSION)) {
-        LOGGER.error("****************************************");
-        LOGGER.warn("The new LimboAPI update was found, please update.");
-        LOGGER.error("https://github.com/Elytrium/LimboAPI/releases/");
-        LOGGER.error("****************************************");
-      }
-    }
   }
 
   @Subscribe(order = PostOrder.LAST)
