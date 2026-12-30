@@ -222,21 +222,70 @@ public class LoginTasksQueue {
         if (reason.isPresent()) {
           this.player.disconnect0(reason.get(), false);
         } else {
-          if (this.server.registerConnection(this.player)) {
-            if (connection.getActiveSessionHandler() instanceof LoginConfirmHandler confirm) {
-              confirm.waitForConfirmation(() -> this.connectToServer(logger, this.player, connection));
-            } else {
-              this.connectToServer(logger, this.player, connection);
+          this.registerConnectionCompat().thenAcceptAsync(registered -> {
+            if (connection.isClosed()) {
+              return;
             }
-          } else {
-            this.player.disconnect0(Component.translatable("velocity.error.already-connected-proxy"), false);
-          }
+
+            if (registered) {
+              if (connection.getActiveSessionHandler() instanceof LoginConfirmHandler confirm) {
+                confirm.waitForConfirmation(() -> this.connectToServer(logger, this.player, connection));
+              } else {
+                this.connectToServer(logger, this.player, connection);
+              }
+            } else {
+              this.player.disconnect0(Component.translatable("velocity.error.already-connected-proxy"), false);
+            }
+          }, connection.eventLoop()).exceptionally(registrationError -> {
+            logger.error("Exception while registering player {} with the proxy.", this.player, registrationError);
+            if (!connection.isClosed()) {
+              this.player.disconnect0(Component.translatable("velocity.error.already-connected-proxy"), false);
+            }
+            return null;
+          });
         }
       }
     }, connection.eventLoop()).exceptionally(t -> {
       logger.error("Exception while completing login initialisation phase for {}", this.player, t);
       return null;
     });
+  }
+
+  /**
+   * Registers a player on both standard Velocity (synchronous boolean API) and ApiaryProxy
+   * (asynchronous CompletableFuture API) without linking this plugin to either internal signature.
+   */
+  private CompletableFuture<Boolean> registerConnectionCompat() {
+    try {
+      Object result = this.server.getClass()
+          .getMethod("registerConnection", ConnectedPlayer.class)
+          .invoke(this.server, this.player);
+      if (result instanceof CompletableFuture<?> future) {
+        return future.thenApply(Boolean.TRUE::equals);
+      }
+      return CompletableFuture.completedFuture(Boolean.TRUE.equals(result));
+    } catch (ReflectiveOperationException e) {
+      return CompletableFuture.failedFuture(e);
+    }
+  }
+
+  /**
+   * Releases ApiaryProxy's identity lock after PostLoginEvent. Standard Velocity has no such
+   * registry lifecycle method, so the compatibility hook is intentionally optional.
+   */
+  private void finalizeLoginCompat() throws ReflectiveOperationException {
+    Object registry;
+    try {
+      registry = this.server.getClass().getMethod("getPlayerRegistry").invoke(this.server);
+    } catch (NoSuchMethodException ignored) {
+      return;
+    }
+
+    try {
+      registry.getClass().getMethod("finalizeLogin", ConnectedPlayer.class).invoke(registry, this.player);
+    } catch (NoSuchMethodException ignored) {
+      // No identity-lock lifecycle exists on this proxy implementation.
+    }
   }
 
   @SuppressFBWarnings("NP_NULL_ON_SOME_PATH_FROM_RETURN_VALUE")
@@ -280,8 +329,15 @@ public class LoginTasksQueue {
       this.plugin.setActiveSessionHandler(connection, StateRegistry.CONFIG, configHandler);
     }
 
-    this.server.getEventManager().fire(new PostLoginEvent(this.player)).thenAccept(postLoginEvent -> {
+    this.server.getEventManager().fire(new PostLoginEvent(this.player)).whenComplete((postLoginEvent, postLoginError) -> {
       try {
+        // ApiaryProxy keeps the identity lock acquired during registration until PostLoginEvent finishes.
+        // LimboAPI drives this part of login itself, so it must perform the same finalization as Velocity.
+        this.finalizeLoginCompat();
+        if (postLoginError != null) {
+          throw new ReflectionException(postLoginError);
+        }
+
         MC_CONNECTION_SETTER.accept(this.handler, connection);
         CONNECT_TO_INITIAL_SERVER_METHOD.invoke((AuthSessionHandler) this.handler, this.player);
       } catch (Throwable e) {
